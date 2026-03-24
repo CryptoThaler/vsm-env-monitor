@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>⬡ VSM Environmental Monitor</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0d1117; font-family: 'Courier New', monospace; overflow: hidden; color: #8b949e; }
+canvas { position: fixed; inset: 0; z-index: 0; }
+
+/* ── SIDEBAR ─────────────────────────────────────────────── */
+#sidebar {
+  position: fixed; left: 0; top: 0; bottom: 0; width: 256px;
+  z-index: 10; pointer-events: none;
+  background: linear-gradient(to right, rgba(13,17,23,0.97) 82%, transparent);
+  padding: 48px 10px 10px 10px;
+  display: flex; flex-direction: column; gap: 5px; overflow: hidden;
+}
+#sidebar-title { font-size: 10px; letter-spacing: 0.16em; color: #444c56; margin-bottom: 2px; padding-left: 4px; }
+
+.level-card {
+  background: #0d1117; border: 1px solid #21262d;
+  border-left: 3px solid transparent; border-radius: 5px;
+  padding: 7px 9px; flex: 1; min-height: 0;
+  display: flex; flex-direction: column; gap: 2px;
+  transition: border-color 0.4s;
+}
+.card-head { display: flex; justify-content: space-between; align-items: center; }
+.card-id   { font-size: 11px; font-weight: bold; letter-spacing: 0.08em; }
+.card-state { font-size: 9px; padding: 1px 5px; border-radius: 3px; border: 1px solid #30363d; background: #161b22; }
+.card-api  { font-size: 9px; color: #444c56; margin-bottom: 1px; }
+.mrow      { display: flex; justify-content: space-between; font-size: 10px; padding: 1px 0; }
+.mk        { color: #6e7681; }
+.mv        { color: #c9d1d9; font-weight: bold; }
+.mv.alarm  { color: #ff4444 !important; }
+.mv.warn   { color: #d29922 !important; }
+.card-foot { font-size: 9px; color: #444c56; margin-top: 1px; }
+
+/* ── EVENT LOG ──────────────────────────────────────────── */
+#evtlog {
+  position: fixed; right: 0; top: 0; bottom: 0; width: 208px;
+  z-index: 10; pointer-events: none;
+  background: linear-gradient(to left, rgba(13,17,23,0.97) 82%, transparent);
+  padding: 48px 10px 10px 10px;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+#evtlog-title { font-size: 10px; letter-spacing: 0.16em; color: #444c56; margin-bottom: 6px; }
+#evt-feed { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 3px; }
+.evt { font-size: 10px; line-height: 1.5; }
+.et  { color: #444c56; }
+.em  { color: #8b949e; }
+
+/* ── TOP BAR ────────────────────────────────────────────── */
+#topbar {
+  position: fixed; top: 0; left: 0; right: 0; height: 40px;
+  z-index: 20; pointer-events: none;
+  display: flex; align-items: center; padding: 0 14px; gap: 14px;
+  background: rgba(13,17,23,0.88); border-bottom: 1px solid #21262d;
+  backdrop-filter: blur(4px);
+}
+#topbar-title { font-size: 13px; font-weight: bold; color: #c9d1d9; letter-spacing: 0.05em; }
+#topbar-loc   { font-size: 10px; color: #444c56; letter-spacing: 0.08em; }
+#topbar-time  { font-size: 10px; color: #6e7681; margin-left: 4px; }
+#alg-banner {
+  display: none; padding: 2px 10px; border-radius: 3px;
+  background: rgba(255,68,68,0.12); border: 1px solid #ff4444;
+  color: #ff4444; font-size: 10px; letter-spacing: 0.1em;
+  animation: blink 0.7s infinite alternate;
+}
+@keyframes blink { from { opacity: 0.6; } to { opacity: 1; } }
+#health-badge {
+  margin-left: auto; font-size: 10px; padding: 3px 10px;
+  border-radius: 12px; border: 1px solid #30363d; background: #161b22;
+  display: flex; align-items: center; gap: 5px;
+}
+#health-dot { width: 7px; height: 7px; border-radius: 50%; background: #238636; box-shadow: 0 0 5px #238636; }
+
+/* ── LEGEND ─────────────────────────────────────────────── */
+#legend {
+  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 10; pointer-events: none;
+  display: flex; gap: 16px; font-size: 10px; color: #444c56;
+}
+.li { display: flex; align-items: center; gap: 4px; }
+.ld { width: 8px; height: 8px; border-radius: 50%; }
+.ll { width: 16px; height: 2px; border-radius: 1px; }
+
+/* ── API STATUS ─────────────────────────────────────────── */
+#api-status {
+  position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%);
+  z-index: 10; pointer-events: none;
+  display: flex; gap: 10px; font-size: 9px; color: #444c56;
+}
+.api-dot { display: flex; align-items: center; gap: 3px; }
+.api-ind { width: 5px; height: 5px; border-radius: 50%; background: #444c56; }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div id="sidebar-title">VSM DATA STREAMS · LIVE</div>
+</div>
+<div id="evtlog">
+  <div id="evtlog-title">EVENT LOG</div>
+  <div id="evt-feed"></div>
+</div>
+<div id="topbar">
+  <span id="topbar-title">⬡ VSM ENV MONITOR</span>
+  <span id="topbar-loc">—</span>
+  <span id="topbar-time">—</span>
+  <div id="alg-banner">⚡ ALGEDONIC ACTIVE</div>
+  <div id="health-badge"><div id="health-dot"></div><span id="health-text">INITIALIZING</span></div>
+</div>
+<div id="legend">
+  <div class="li"><div class="ll" style="background:#8b949e;opacity:.5"></div>data ↑</div>
+  <div class="li"><div class="ll" style="background:#aabbdd;opacity:.4"></div>control ↓</div>
+  <div class="li"><div class="ll" style="background:#ff4444"></div>algedonic</div>
+  <div class="li"><div class="ld" style="background:#00d26a"></div>active</div>
+  <div class="li"><div class="ld" style="background:#d29922"></div>stale</div>
+  <div class="li"><div class="ld" style="background:#ff4444"></div>error</div>
+</div>
+<div id="api-status">
+  <div class="api-dot"><div class="api-ind" id="api-s1"></div>Open-Meteo</div>
+  <div class="api-dot"><div class="api-ind" id="api-s2"></div>NOAA</div>
+  <div class="api-dot"><div class="api-ind" id="api-s3"></div>RothC Model</div>
+  <div class="api-dot"><div class="api-ind" id="api-s4"></div>Sentinel STAC / NASA POWER</div>
+  <div class="api-dot"><div class="api-ind" id="api-s5"></div>Carbon Mkt</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="config.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// RUNTIME CONFIG  (override in config.js)
+// ═══════════════════════════════════════════════════════════════
+const CFG = Object.assign({
+  lat:      30.52,           // decimal degrees — default: central Texas
+  lon:      -97.60,
+  location: 'Central Texas',
+  // Heartbeat intervals (ms)
+  hb: {
+    S1: 30_000,   // Open-Meteo soil — 30 s
+    S2: 60_000,   // NOAA weather   — 1 min
+    S3: 90_000,   // Carbon model   — 1.5 min (depends on S1+S2)
+    S4: 300_000,  // Sentinel/POWER — 5 min
+    S5: 180_000,  // Carbon market  — 3 min (simulated)
+  },
+  // Alarm thresholds (override per metric if needed)
+  alarms: {
+    soilMoistureLo: 15,  // % below this → algedonic
+    co2Hi:          700, // ppm above this → algedonic
+  }
+}, typeof SITE_CONFIG !== 'undefined' ? SITE_CONFIG : {});
+
+document.getElementById('topbar-loc').textContent = CFG.location + ` (${CFG.lat.toFixed(2)}, ${CFG.lon.toFixed(2)})`;
+
+// ═══════════════════════════════════════════════════════════════
+// VSM LEVEL DEFINITIONS
+// ═══════════════════════════════════════════════════════════════
+const VSM = [
+  {
+    id: 'S1', idx: 0, y: 0,
+    name: 'Operations',    sub: 'Field Sensors',
+    api:  'Open-Meteo · ESPHome',
+    hex:  '#00d26a', col: 0x00d26a,
+    metrics: [
+      { k: 'Soil Moisture', u: '%',   v: null, lo: CFG.alarms.soilMoistureLo, hi: null, prec: 1 },
+      { k: 'CO₂ (est.)',    u: 'ppm', v: null, lo: null, hi: CFG.alarms.co2Hi, prec: 0 },
+      { k: 'Soil Temp',     u: '°C',  v: null, lo: 2,    hi: 35, prec: 1 }
+    ],
+    state: 'idle', lastPoll: null, workers: []
+  },
+  {
+    id: 'S2', idx: 1, y: 3.6,
+    name: 'Coordination', sub: 'Climate APIs',
+    api:  'NOAA Weather.gov',
+    hex:  '#58a6ff', col: 0x58a6ff,
+    metrics: [
+      { k: 'Precip. (1hr)', u: 'mm',  v: null, lo: null, hi: null, prec: 1 },
+      { k: 'Humidity',      u: '%',   v: null, lo: null, hi: null, prec: 0 },
+      { k: 'Pressure',      u: 'hPa', v: null, lo: 980,  hi: 1025, prec: 0 }
+    ],
+    state: 'idle', lastPoll: null, workers: []
+  },
+  {
+    id: 'S3', idx: 2, y: 7.2,
+    name: 'Control',      sub: 'Carbon Model',
+    api:  'Simplified RothC (computed)',
+    hex:  '#f0883e', col: 0xf0883e,
+    metrics: [
+      { k: 'SOC',           u: 'g/kg', v: null, lo: 12,   hi: null, prec: 1 },
+      { k: 'Sequestration', u: 't/ha', v: null, lo: null, hi: null, prec: 2 },
+      { k: 'Model Conf.',   u: '%',    v: null, lo: 65,   hi: null, prec: 0 }
+    ],
+    state: 'idle', lastPoll: null, workers: []
+  },
+  {
+    id: 'S4', idx: 3, y: 10.8,
+    name: 'Intelligence', sub: 'Satellite RS',
+    api:  'Copernicus STAC · NASA POWER',
+    hex:  '#bc8cff', col: 0xbc8cff,
+    metrics: [
+      { k: 'NDVI (est.)',   u: '',     v: null, lo: 0.15, hi: null, prec: 3 },
+      { k: 'Solar Rad.',    u: 'W/m²', v: null, lo: null, hi: null, prec: 0 },
+      { k: 'S2 Acq.',       u: 'd ago',v: null, lo: null, hi: 20, prec: 0 }
+    ],
+    state: 'idle', lastPoll: null, workers: []
+  },
+  {
+    id: 'S5', idx: 4, y: 14.4,
+    name: 'Policy',       sub: 'Registry · Market',
+    api:  'Xpansiv/CBL (simulated)',
+    hex:  '#ffd700', col: 0xffd700,
+    metrics: [
+      { k: 'Carbon Price',  u: '$/t',   v: null, lo: null, hi: null, prec: 2 },
+      { k: 'Credits',       u: 'tCO₂e', v: null, lo: null, hi: null, prec: 0 },
+      { k: 'Registry',      u: '%',     v: null, lo: 90,   hi: null, prec: 0 }
+    ],
+    state: 'idle', lastPoll: null, workers: []
+  }
+];
+
+// Cross-level data store for dependent models
+const STORE = { S1: null, S2: null, S3: null, S4: null, S5: null };
+let _noaaGrid = null;      // cached NOAA grid info
+let _carbonPrice = 24.5;   // OU process for carbon price
+
+// ═══════════════════════════════════════════════════════════════
+// API FETCH UTILITIES
+// ═══════════════════════════════════════════════════════════════
+function setApiStatus(id, ok) {
+  const el = document.getElementById('api-' + id.toLowerCase());
+  if (el) el.style.background = ok ? '#00d26a' : ok === null ? '#d29922' : '#ff4444';
+}
+
+async function fetchJSON(url, timeoutMs = 9000) {
+  const ctrl = new AbortController();
+  const tid  = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(tid);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } catch (e) {
+    clearTimeout(tid);
+    throw e;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// S1 — Open-Meteo soil data
+// ═══════════════════════════════════════════════════════════════
+async function fetchS1() {
+  const params = new URLSearchParams({
+    latitude:      CFG.lat,
+    longitude:     CFG.lon,
+    current:       'soil_moisture_0_to_7cm,soil_temperature_0cm,soil_moisture_7_to_28cm',
+    hourly:        'soil_moisture_0_to_7cm,soil_temperature_0cm',
+    forecast_days: 1,
+    timezone:      'auto'
+  });
+  const data = await fetchJSON('https://api.open-meteo.com/v1/forecast?' + params);
+  const c = data.current;
+
+  // soil_moisture in m³/m³ → % (vol. water content ×100; typical 5–55%)
+  const sm0  = (c.soil_moisture_0_to_7cm ?? 0.28) * 100;
+  const temp = c.soil_temperature_0cm ?? 18;
+
+  // Soil CO₂ efflux estimate: Lloyd & Taylor (1994) temperature response
+  // R(T) = R10 * exp(E0 * (1/56.02 – 1/(T+46.02)))  where R10≈2.5 µmol/m²/s
+  const r10  = 2.5 + sm0 * 0.03;
+  const e0   = 308.56;
+  const co2  = 380 + Math.max(0, r10 * Math.exp(e0 * (1 / 56.02 - 1 / (temp + 46.02))) * 8);
+
+  return { 'Soil Moisture': sm0, 'CO₂ (est.)': co2, 'Soil Temp': temp };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// S2 — NOAA Weather.gov
+// ═══════════════════════════════════════════════════════════════
+async function resolveNoaaGrid() {
+  if (_noaaGrid) return _noaaGrid;
+  const pt = await fetchJSON(`https://api.weather.gov/points/${CFG.lat},${CFG.lon}`);
+  const p  = pt.properties;
+  _noaaGrid = {
+    stationsUrl: p.observationStations,
+    gridId: p.gridId,
+    gridX:  p.gridX,
+    gridY:  p.gridY
+  };
+  return _noaaGrid;
+}
+
+async function fetchS2() {
+  const grid = await resolveNoaaGrid();
+
+  // Nearest observation station
+  const stData = await fetchJSON(grid.stationsUrl + '?limit=1');
+  const stId   = stData.features?.[0]?.properties?.stationIdentifier;
+  if (!stId) throw new Error('No NOAA station found');
+
+  const obs  = (await fetchJSON(`https://api.weather.gov/stations/${stId}/observations/latest`)).properties;
+
+  const precip   = obs.precipitationLastHour?.value ?? 0;
+  const humidity = obs.relativeHumidity?.value ?? 60;
+  const pressure = obs.barometricPressure?.value != null
+    ? obs.barometricPressure.value / 100   // Pa → hPa
+    : 1013;
+
+  return { 'Precip. (1hr)': precip, 'Humidity': humidity, 'Pressure': pressure };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// S3 — Simplified RothC carbon model (computed from S1 + S2)
+// ═══════════════════════════════════════════════════════════════
+function computeRothC(s1, s2) {
+  const sm   = s1['Soil Moisture'] / 100;  // fraction
+  const temp = s1['Soil Temp'];
+  const prec = s2['Precip. (1hr)'] ?? 0;
+
+  // Temperature rate modifier — Lloyd & Taylor
+  const tMod = Math.exp(308.56 * (1 / 56.02 - 1 / Math.max(0.01, temp + 46.02)));
+
+  // Moisture modifier — optimum ~0.6, stress at extremes
+  const mMod = sm < 0.25 ? sm / 0.25
+             : sm > 0.75 ? (1 - sm) / 0.25
+             : 1.0;
+
+  // SOC (g/kg) — steady-state approximation
+  const soc  = Math.max(8, Math.min(85,
+    38 + mMod * 28 - tMod * 4 + prec * 0.05 + (Math.random() - 0.5) * 1.5));
+
+  // Net sequestration rate (t C/ha/yr)
+  const seq  = Math.max(0, Math.min(5,
+    mMod * 1.2 + prec * 0.008 - tMod * 0.15));
+
+  // Model confidence (higher with fresher upstream data)
+  const conf = Math.min(97, 68 + mMod * 18 + (STORE.S2 ? 8 : 0));
+
+  return { 'SOC': soc, 'Sequestration': seq, 'Model Conf.': conf };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// S4 — Copernicus STAC (Sentinel-2 metadata) + NASA POWER
+// ═══════════════════════════════════════════════════════════════
+async function fetchS4() {
+  const now  = new Date();
+  const end  = now.toISOString().split('T')[0];
+  const start= new Date(now - 45 * 864e5).toISOString().split('T')[0];
+
+  // ── Copernicus STAC for Sentinel-2 scene metadata ──────────
+  const bbox  = `${(CFG.lon - 0.18).toFixed(4)},${(CFG.lat - 0.18).toFixed(4)},${(CFG.lon + 0.18).toFixed(4)},${(CFG.lat + 0.18).toFixed(4)}`;
+  const stacUrl = `https://catalogue.dataspace.copernicus.eu/resto/api/collections/Sentinel2/search.json` +
+    `?cloudCover=[0,65]&startDate=${start}T00:00:00Z&completionDate=${end}T23:59:59Z&maxRecords=5&box=${bbox}`;
+
+  let daysSinceAcq = null;
+  try {
+    const stac    = await fetchJSON(stacUrl);
+    const latest  = stac.features?.[0];
+    if (latest) {
+      const acqDate = new Date(latest.properties.startDate);
+      daysSinceAcq  = Math.round((now - acqDate) / 864e5);
+    }
+  } catch (_) { /* STAC may have CORS issues — continue with POWER only */ }
+
+  // ── NASA POWER for vegetation/radiation data ────────────────
+  const ps   = start.replace(/-/g, '');
+  const pe   = end.replace(/-/g, '');
+  const powerUrl = `https://power.larc.nasa.gov/api/temporal/daily/point` +
+    `?parameters=ALLSKY_SFC_SW_DWN,GWETROOT,T2M&community=AG` +
+    `&longitude=${CFG.lon}&latitude=${CFG.lat}&start=${ps}&end=${pe}&format=JSON`;
+
+  const power  = await fetchJSON(powerUrl);
+  const param  = power.properties.parameter;
+  const days   = Object.keys(param.GWETROOT).filter(d => param.GWETROOT[d] !== -999);
+  const latest = days[days.length - 1];
+
+  const gwetroot = param.GWETROOT[latest] ?? 0.35;   // root zone wetness 0–1
+  const solar    = param.ALLSKY_SFC_SW_DWN[latest] ?? 4000; // W/m² daily avg
+
+  // NDVI proxy: Sellers (1985) radiation-use efficiency approach
+  // NDVI ≈ f(fPAR) where fPAR correlates with gwetroot × solar fraction
+  const solarFrac = Math.min(1, solar / 7000);
+  const ndvi      = Math.max(0.05, Math.min(0.95, 0.08 + 0.78 * gwetroot * solarFrac));
+
+  return {
+    'NDVI (est.)': ndvi,
+    'Solar Rad.':  Math.round(solar),
+    'S2 Acq.':     daysSinceAcq ?? 99
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// S5 — Carbon market (Ornstein-Uhlenbeck simulation)
+// Note: no free public carbon price API exists; replace with
+//       Xpansiv/CBL API key when available.
+// ═══════════════════════════════════════════════════════════════
+function fetchS5() {
+  // Mean-reverting random walk around $25/tCO₂e
+  _carbonPrice += (25 - _carbonPrice) * 0.08 + (Math.random() - 0.5) * 1.4;
+  _carbonPrice  = Math.max(12, Math.min(55, _carbonPrice));
+
+  const credits  = Math.floor(12000 + Math.sin(Date.now() / 86400000) * 2000 + Math.random() * 800);
+  const registry = 94 + Math.random() * 5;
+
+  return Promise.resolve({ 'Carbon Price': _carbonPrice, 'Credits': credits, 'Registry': registry });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HEARTBEAT MANAGER
+// ═══════════════════════════════════════════════════════════════
+const FETCH_FN = {
+  S1: fetchS1,
+  S2: fetchS2,
+  S3: async () => {
+    if (!STORE.S1 || !STORE.S2) throw new Error('Waiting for S1/S2 data');
+    return computeRothC(STORE.S1, STORE.S2);
+  },
+  S4: fetchS4,
+  S5: fetchS5
+};
+
+async function pollLevel(level) {
+  const prevState = level.state;
+  try {
+    const result = await FETCH_FN[level.id]();
+    STORE[level.id] = result;
+
+    // Map API result to metric values
+    level.metrics.forEach(m => {
+      if (result[m.k] !== undefined) m.v = result[m.k];
+    });
+
+    level.state    = 'active';
+    level.lastPoll = Date.now();
+    level.activeTimer = 2.8;
+
+    setApiStatus(level.id, true);
+    updateCard(level);
+    addEvent(`${level.id} polled · ${level.sub}`, level.hex);
+
+    // Algedonic check on S1
+    if (level.id === 'S1') checkAlgedonic(result);
+
+    // When S1/S2 update, immediately queue S3 recompute
+    if ((level.id === 'S1' || level.id === 'S2') && STORE.S1 && STORE.S2) {
+      setTimeout(() => pollLevel(VSM[2]), 500);
+    }
+
+  } catch (e) {
+    level.state = 'error';
+    setApiStatus(level.id, false);
+    updateCard(level);
+    addEvent(`${level.id} error · ${e.message?.slice(0, 38)}`, '#ff4444');
+    console.warn(`[VSM ${level.id}]`, e);
+  }
+  updateHealth();
+}
+
+function startHeartbeat(level) {
+  // Stagger initial polls
+  setTimeout(() => {
+    pollLevel(level);
+    setInterval(() => pollLevel(level), CFG.hb[level.id]);
+  }, level.idx * 900 + 400);
+}
+
+// Tick footer timestamps every second
+setInterval(() => VSM.forEach(l => { if (l.state !== 'idle') updateCard(l); }), 1000);
+
+// Clock
+setInterval(() => {
+  const t = new Date();
+  document.getElementById('topbar-time').textContent =
+    t.toLocaleTimeString('en-US', { hour12: false });
+}, 1000);
+
+// ═══════════════════════════════════════════════════════════════
+// ALGEDONIC SIGNAL
+// ═══════════════════════════════════════════════════════════════
+let algActive = false, algTimer = 0;
+
+function checkAlgedonic(s1) {
+  const sm  = s1['Soil Moisture'];
+  const co2 = s1['CO₂ (est.)'];
+  if (sm  !== null && sm  < CFG.alarms.soilMoistureLo) triggerAlgedonic(`Soil moisture critical: ${sm.toFixed(1)}%`);
+  else if (co2 !== null && co2 > CFG.alarms.co2Hi)     triggerAlgedonic(`CO₂ threshold: ${co2.toFixed(0)} ppm`);
+}
+
+function triggerAlgedonic(reason) {
+  algActive = true; algTimer = 5;
+  algMat.opacity = 0.9; algPtsMat.opacity = 0.85;
+  document.getElementById('alg-banner').style.display = 'block';
+  addEvent('⚡ ALGEDONIC · ' + reason, '#ff4444');
+  VSM[4].ringMesh.material.opacity = 1.0;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DOM — SIDEBAR CARDS
+// ═══════════════════════════════════════════════════════════════
+const sidebar = document.getElementById('sidebar');
+VSM.forEach(level => {
+  const card = document.createElement('div');
+  card.className = 'level-card';
+  card.id        = 'card-' + level.id;
+  card.style.borderLeftColor = level.hex;
+  card.innerHTML = `
+    <div class="card-head">
+      <span class="card-id" style="color:${level.hex}">${level.id} · ${level.name.toUpperCase()}</span>
+      <span class="card-state" id="st-${level.id}">INIT</span>
+    </div>
+    <div class="card-api">${level.api}</div>
+    ${level.metrics.map((m, i) => `
+      <div class="mrow">
+        <span class="mk">${m.k}</span>
+        <span class="mv" id="mv-${level.id}-${i}">—</span>
+      </div>`).join('')}
+    <div class="card-foot" id="ft-${level.id}">waiting for first poll…</div>`;
+  sidebar.appendChild(card);
+});
+
+function updateCard(level) {
+  const stColors = { active: '#00d26a', fresh: '#3fb950', stale: '#d29922', error: '#ff4444', idle: '#6e7681' };
+  const st = document.getElementById('st-' + level.id);
+  if (st) { st.textContent = level.state.toUpperCase(); st.style.color = stColors[level.state] || '#8b949e'; }
+
+  level.metrics.forEach((m, i) => {
+    const el = document.getElementById(`mv-${level.id}-${i}`);
+    if (!el) return;
+    el.textContent = m.v !== null ? `${m.v.toFixed(m.prec)} ${m.u}` : '—';
+    el.className   = 'mv';
+    if (m.v !== null) {
+      if      (m.lo !== null && m.v < m.lo) el.classList.add('alarm');
+      else if (m.hi !== null && m.v > m.hi) el.classList.add('alarm');
+      else if (level.state === 'stale' || level.state === 'error') el.classList.add('warn');
+    }
+  });
+
+  const ft = document.getElementById('ft-' + level.id);
+  if (ft && level.lastPoll) {
+    const s = Math.round((Date.now() - level.lastPoll) / 1000);
+    ft.textContent = `last: ${s}s ago · hb: ${CFG.hb[level.id] / 1000}s`;
+  }
+
+  // Active → fresh transition
+  if (level.state === 'active' && (Date.now() - (level.lastPoll || 0)) > 3000) {
+    level.state = 'fresh';
+    if (st) st.textContent = 'FRESH';
+  }
+}
+
+function addEvent(text, color) {
+  const feed = document.getElementById('evt-feed');
+  const ts   = new Date().toTimeString().slice(0, 8);
+  const el   = document.createElement('div');
+  el.className = 'evt';
+  el.innerHTML = `<span class="et">${ts}</span> <span class="em" style="color:${color||'#8b949e'}">${text}</span>`;
+  feed.insertBefore(el, feed.firstChild);
+  while (feed.children.length > 16) feed.removeChild(feed.lastChild);
+}
+
+function updateHealth() {
+  const errors = VSM.filter(l => l.state === 'error').length;
+  const stales = VSM.filter(l => l.state === 'stale').length;
+  const dot    = document.getElementById('health-dot');
+  const txt    = document.getElementById('health-text');
+  if (errors) {
+    dot.style.cssText = 'background:#ff4444;box-shadow:0 0 5px #ff4444;width:7px;height:7px;border-radius:50%';
+    txt.textContent   = `${errors} ERROR${errors > 1 ? 'S' : ''}`;
+  } else if (stales) {
+    dot.style.cssText = 'background:#d29922;box-shadow:0 0 5px #d29922;width:7px;height:7px;border-radius:50%';
+    txt.textContent   = `${stales} STALE`;
+  } else {
+    dot.style.cssText = 'background:#238636;box-shadow:0 0 5px #238636;width:7px;height:7px;border-radius:50%';
+    txt.textContent   = 'NOMINAL';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// THREE.JS SCENE
+// ═══════════════════════════════════════════════════════════════
+const scene    = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1117);
+scene.fog      = new THREE.Fog(0x0d1117, 38, 68);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+const TARGET  = new THREE.Vector3(0, 7.2, 0);
+camera.position.set(13, 14, 19);
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Lighting
+scene.add(new THREE.AmbientLight(0x8899cc, 0.45));
+const sun = new THREE.DirectionalLight(0xffffff, 0.72);
+sun.position.set(12, 22, 10);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+[-25, 25].forEach(v => { sun.shadow.camera.left = sun.shadow.camera.bottom = -25; sun.shadow.camera.right = sun.shadow.camera.top = 25; });
+sun.shadow.camera.far = 72;
+scene.add(sun);
+scene.add(Object.assign(new THREE.DirectionalLight(0x1133aa, 0.18), { position: new THREE.Vector3(-8, 2, -8) }));
+
+// Central column
+const colMesh = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.07, 0.07, 15.2, 8),
+  new THREE.MeshLambertMaterial({ color: 0x1e2436 })
+);
+colMesh.position.set(0, 7.2, 0);
+scene.add(colMesh);
+
+// ── Platform factory ─────────────────────────────────────────
+function makePlatform(lv) {
+  const g = new THREE.Group();
+
+  // Disc
+  const discMat = new THREE.MeshLambertMaterial({ color: lv.col, transparent: true, opacity: 0.11 });
+  const disc    = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 0.22, 48), discMat);
+  disc.receiveShadow = true;
+  g.add(disc);
+  lv.discMat = discMat;
+
+  // Edge ring
+  const ringMat = new THREE.MeshBasicMaterial({ color: lv.col, transparent: true, opacity: 0.72 });
+  const ring    = new THREE.Mesh(new THREE.TorusGeometry(4.5, 0.07, 8, 60), ringMat);
+  ring.rotation.x = Math.PI / 2;
+  g.add(ring);
+  lv.ringMesh = ring;
+
+  // Inner accent ring
+  const inner = new THREE.Mesh(
+    new THREE.TorusGeometry(2.8, 0.035, 6, 48),
+    new THREE.MeshBasicMaterial({ color: lv.col, transparent: true, opacity: 0.22 })
+  );
+  inner.rotation.x = Math.PI / 2;
+  g.add(inner);
+
+  // Badge label
+  const bCvs = document.createElement('canvas');
+  bCvs.width = 256; bCvs.height = 80;
+  const bc = bCvs.getContext('2d');
+  bc.fillStyle = 'rgba(13,17,23,0.9)';
+  bc.beginPath(); bc.roundRect(4, 4, 248, 72, 8); bc.fill();
+  bc.fillStyle = lv.hex;
+  bc.beginPath(); bc.roundRect(4, 4, 6, 72, [8,0,0,8]); bc.fill();
+  bc.fillStyle = lv.hex;
+  bc.font = 'bold 30px Courier New'; bc.fillText(lv.id, 20, 40);
+  bc.fillStyle = '#8b949e';
+  bc.font = '17px Courier New'; bc.fillText(lv.name.toUpperCase(), 20, 60);
+  bc.fillStyle = '#444c56';
+  bc.font = '13px Courier New'; bc.fillText(lv.sub, 20, 76);
+
+  const badge = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.1, 0.66),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(bCvs), transparent: true, depthWrite: false, side: THREE.DoubleSide })
+  );
+  badge.position.set(5.0, 0.5, 0);
+  badge.rotation.y = -Math.PI / 2;
+  g.add(badge);
+
+  g.position.set(0, lv.y, 0);
+  scene.add(g);
+}
+
+// ── Worker factory ───────────────────────────────────────────
+function makeWorker(lv, angle, r) {
+  const g   = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ color: lv.col });
+
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.42, 10), mat.clone());
+  body.position.y = 0.50; body.castShadow = true;
+  g.add(body);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 10, 10), mat.clone());
+  head.position.y = 0.85; head.castShadow = true;
+  g.add(head);
+
+  // Mini terminal
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.20, 0.04),
+    new THREE.MeshLambertMaterial({ color: 0x161b22 }));
+  screen.position.set(0, 0.50, -0.21);
+  g.add(screen);
+
+  const glowMat = new THREE.MeshBasicMaterial({ color: lv.col, transparent: true, opacity: 0.18 });
+  const glow    = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.15), glowMat);
+  glow.position.set(0, 0.50, -0.18);
+  g.add(glow);
+
+  g.position.set(Math.cos(angle) * r, lv.y + 0.11, Math.sin(angle) * r);
+  scene.add(g);
+  lv.workers.push({ group: g, body, head, glow, ph: Math.random() * Math.PI * 2 });
+}
+
+// ── Particle stream factory ──────────────────────────────────
+function makeStream(y0, y1, color, count, speed, radOff) {
+  const N   = count;
+  const pos = new Float32Array(N * 3);
+  const ph  = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    ph[i] = Math.random();
+    const a = Math.random() * Math.PI * 2;
+    const r = radOff + Math.random() * 0.16;
+    pos[i*3]   = Math.cos(a) * r;
+    pos[i*3+1] = y0 + (y1 - y0) * ph[i];
+    pos[i*3+2] = Math.sin(a) * r;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ color, size: 0.062, transparent: true, opacity: 0.72 });
+  const pts = new THREE.Points(geo, mat);
+  scene.add(pts);
+  return { pts, geo, ph, pos, y0, y1, speed };
+}
+
+// Upward (data) and downward (control) streams
+const upStreams   = [];
+const downStreams = [];
+for (let i = 0; i < 4; i++) {
+  upStreams.push(makeStream(VSM[i].y + 0.11, VSM[i+1].y, new THREE.Color(VSM[i].col), 22, 0.0028, 0.11));
+  downStreams.push(makeStream(VSM[i+1].y, VSM[i].y + 0.11, new THREE.Color(0xaabbdd), 12, 0.0016, 0.32));
+}
+
+// Algedonic beam S1 → S5
+const algGeo  = new THREE.BufferGeometry().setFromPoints([
+  new THREE.Vector3(0, VSM[0].y + 0.11, 0),
+  new THREE.Vector3(0, VSM[4].y,        0)
+]);
+const algMat  = new THREE.LineBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0 });
+scene.add(new THREE.Line(algGeo, algMat));
+
+// Algedonic fast-particle burst
+const ALG_N   = 20;
+const algPos  = new Float32Array(ALG_N * 3);
+const algPh   = new Float32Array(ALG_N);
+for (let i = 0; i < ALG_N; i++) {
+  algPh[i] = Math.random();
+  algPos[i*3] = (Math.random() - 0.5) * 0.05;
+  algPos[i*3+1] = VSM[0].y + (VSM[4].y - VSM[0].y) * algPh[i];
+  algPos[i*3+2] = (Math.random() - 0.5) * 0.05;
+}
+const algGeo2   = new THREE.BufferGeometry();
+algGeo2.setAttribute('position', new THREE.BufferAttribute(algPos, 3));
+const algPtsMat = new THREE.PointsMaterial({ color: 0xff4444, size: 0.11, transparent: true, opacity: 0 });
+scene.add(new THREE.Points(algGeo2, algPtsMat));
+
+// ── Build scene ──────────────────────────────────────────────
+VSM.forEach(lv => {
+  makePlatform(lv);
+  makeWorker(lv, Math.PI * 0.22, 2.5);
+  makeWorker(lv, Math.PI * 1.08, 2.9);
+});
+
+// ═══════════════════════════════════════════════════════════════
+// ORBIT CONTROLS (manual, pivots around TARGET)
+// ═══════════════════════════════════════════════════════════════
+let isDragging = false, lX = 0, lY = 0, userMoved = false;
+const id = camera.position.clone().sub(TARGET);
+let theta  = Math.atan2(id.x, id.z);
+let phi    = Math.acos(Math.max(-1, Math.min(1, id.y / id.length())));
+let radius = id.length();
+
+renderer.domElement.addEventListener('mousedown', e => { isDragging = true; lX = e.clientX; lY = e.clientY; userMoved = true; });
+window.addEventListener('mouseup', () => { isDragging = false; });
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  theta -= (e.clientX - lX) * 0.005; phi = Math.max(0.12, Math.min(Math.PI / 1.88, phi + (e.clientY - lY) * 0.005));
+  lX = e.clientX; lY = e.clientY;
+});
+renderer.domElement.addEventListener('wheel', e => { radius = Math.max(8, Math.min(40, radius + e.deltaY * 0.03)); userMoved = true; }, { passive: true });
+renderer.domElement.addEventListener('touchstart', e => { lX = e.touches[0].clientX; lY = e.touches[0].clientY; userMoved = true; });
+renderer.domElement.addEventListener('touchmove', e => {
+  e.preventDefault();
+  theta -= (e.touches[0].clientX - lX) * 0.005; phi = Math.max(0.12, Math.min(Math.PI / 1.88, phi + (e.touches[0].clientY - lY) * 0.005));
+  lX = e.touches[0].clientX; lY = e.touches[0].clientY;
+}, { passive: false });
+
+// ═══════════════════════════════════════════════════════════════
+// ANIMATION LOOP
+// ═══════════════════════════════════════════════════════════════
+const clock = new THREE.Clock();
+let elapsed = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  elapsed += dt;
+
+  // Camera
+  if (!userMoved) theta += 0.002;
+  camera.position.set(
+    TARGET.x + radius * Math.sin(phi) * Math.sin(theta),
+    TARGET.y + radius * Math.cos(phi),
+    TARGET.z + radius * Math.sin(phi) * Math.cos(theta)
+  );
+  camera.lookAt(TARGET);
+
+  // Workers
+  VSM.forEach(lv => {
+    // State → fresh transition
+    if (lv.state === 'active' && lv.lastPoll && (Date.now() - lv.lastPoll) > 3000) {
+      lv.state = 'fresh';
+      const st = document.getElementById('st-' + lv.id);
+      if (st) { st.textContent = 'FRESH'; st.style.color = '#3fb950'; }
+    }
+
+    lv.workers.forEach(w => {
+      const bY = lv.y + 0.11 + 0.50;
+      const hY = lv.y + 0.11 + 0.85;
+
+      if (lv.state === 'active') {
+        const bob = Math.sin(elapsed * 2.1 + w.ph) * 0.055;
+        w.body.position.y = bY + bob;
+        w.head.position.y = hY + bob;
+        w.glow.material.opacity = 0.16 + Math.sin(elapsed * 3.2 + w.ph) * 0.08;
+        w.body.material.color.setHex(lv.col);
+        w.head.material.color.setHex(lv.col);
+        if (w.body.material.emissive) w.body.material.emissiveIntensity = 0;
+      } else if (lv.state === 'error') {
+        w.body.position.y = bY; w.head.position.y = hY;
+        w.body.material.color.setHex(0xff4444);
+        w.head.material.color.setHex(0xff4444);
+        const p = 0.5 + 0.5 * Math.sin(elapsed * 6 + w.ph);
+        if (w.body.material.emissive) {
+          w.body.material.emissive.setHex(0xff4444);
+          w.body.material.emissiveIntensity = p * 0.4;
+        }
+      } else if (lv.state === 'stale') {
+        w.body.position.y = bY; w.head.position.y = hY;
+        w.body.material.color.setHex(0xd29922);
+        w.head.material.color.setHex(0xd29922);
+      } else {
+        w.body.position.y = bY + Math.sin(elapsed * 0.65 + w.ph) * 0.01;
+        w.head.position.y = hY + Math.sin(elapsed * 0.65 + w.ph) * 0.01;
+        w.body.material.color.setHex(lv.col);
+        w.head.material.color.setHex(lv.col);
+      }
+    });
+
+    // Platform disc pulse
+    if (lv.discMat) {
+      if (lv.state === 'active') {
+        lv.discMat.color.setHex(lv.col);
+        lv.discMat.opacity = 0.14 + Math.sin(elapsed * 1.8) * 0.05;
+      } else if (lv.state === 'error') {
+        lv.discMat.color.setHex(0xff4444);
+        lv.discMat.opacity = 0.16 + Math.sin(elapsed * 5) * 0.07;
+      } else {
+        lv.discMat.color.setHex(lv.col);
+        lv.discMat.opacity = 0.09;
+      }
+    }
+  });
+
+  // Particle streams
+  [...upStreams, ...downStreams].forEach(s => {
+    for (let i = 0; i < s.ph.length; i++) {
+      s.ph[i] = (s.ph[i] + s.speed) % 1;
+      s.pos[i*3+1] = s.y0 + (s.y1 - s.y0) * s.ph[i];
+    }
+    s.geo.attributes.position.needsUpdate = true;
+  });
+
+  // Algedonic beam
+  if (algActive) {
+    algTimer -= dt;
+    const fade = Math.max(0, algTimer / 5);
+    algMat.opacity     = fade * 0.88;
+    algPtsMat.opacity  = fade * 0.82;
+    for (let i = 0; i < ALG_N; i++) {
+      algPh[i] = (algPh[i] + 0.014) % 1;
+      algPos[i*3+1] = VSM[0].y + (VSM[4].y - VSM[0].y) * algPh[i];
+    }
+    algGeo2.attributes.position.needsUpdate = true;
+    if (algTimer <= 0) {
+      algActive = false;
+      algMat.opacity = 0; algPtsMat.opacity = 0;
+      document.getElementById('alg-banner').style.display = 'none';
+      VSM[4].ringMesh.material.opacity = 0.72;
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════════════
+animate();
+VSM.forEach(lv => startHeartbeat(lv));
+addEvent('VSM monitor boot · 5 sources', '#58a6ff');
+updateHealth();
+</script>
+</body>
+</html>
